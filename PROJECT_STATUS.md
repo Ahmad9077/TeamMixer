@@ -1,6 +1,21 @@
 # PROJECT_STATUS.md
 
-## Bright Playful Minimal Redesign (Live)
+## Cut-paper Redesign (production)
+
+- Built on 2026-12-25 on top of commit `31a0f4d`. The user approved publishing it to `main` on 2026-12-25. The version before it is kept on branch `archive/pre-cut-paper-redesign-2026-12-25` and tag `pre-cut-paper-redesign-2026-12-25`.
+- Look: the `الخميس الونيس` artwork leads. Petrol on near-white, one coral accent, teal for Team 2, hand-cut paper shapes, and the five group animals as heroes. The user dislikes gold on screens and playful fonts, so the accent is coral and the font is `IBM Plex Sans Arabic`.
+- Files: `app.js` keeps rules, state and sound; `stage.js` draws everything; `cuts.js` holds the animal outlines; `styles.css` replaces Tailwind; `assets/beasts/` holds cut-outs made from the group pictures.
+- Unchanged: roster, ranking, alternation, first-two-picks rule, balance guard, last-player spin, frozen wheel, category limits, six categories, 12 personal voice clips, `seenjeem_state_v1`, 4.5 s spin.
+- Proof: 600 seeded draws (13,848 recorded steps, default and random rosters) gave the same fingerprint on the old and the new version; the largest team difference was 1.
+- Behaviour that is new:
+  - The Setup button continues a draw that is under way (`نكمل القرعة`). A fresh draw is `إعادة القرعة`.
+  - `الاختيار الجاي` shows the team that will really receive the next player. The old text ignored the balance guard and could name the wrong team (default roster, pick 8).
+  - Resetting or editing during a draw offers `تراجع` for 7 seconds. Undoing `تصفير الفئات` brings back the categories only.
+  - A reset during a spin cancels that spin. Before, the old pick could land in the new draw.
+  - Wheel ticks follow the real pegs, and sound is requested as playback so that the iPhone silent switch does not mute it.
+- Checked in Chrome at 360x640, 390x664, 390x844, 430x760, 820x1180, 844x390, 1180x820, 1280x720, 1440x900 and 1920x1080, and in the Mac's Safari engine at 430x760. Not checked on a physical iPhone.
+
+## Bright Playful Minimal Redesign (previous version)
 
 - The redesign was developed on `prototype/light-redesign`, based on the previous production commit `3561ef9`, and received explicit user approval for release.
 - The complete previous production version is preserved on GitHub at branch `archive/pre-light-redesign-2026-08-13` and annotated tag `pre-light-redesign-2026-08-13`, both resolving to `3561ef9` for full restoration.
@@ -27,7 +42,7 @@ The TeamMixer web app is implemented as a static GitHub Pages site and is public
 
 The app currently supports:
 
-- Light Modern Minimal styling with a porcelain background, clean white panels, deep teal primary accent, amber team 2 identity, and a single setup wordmark image.
+- The visual system described in `DESIGN.md`.
 - Arabic title: `قرعة لعبة سين جيم` / `ديوانية الجيران`.
 - Five editable Arabic groups.
 - Default Arabic members for each group.
@@ -291,5 +306,5 @@ Recent local checks confirmed:
 ## Known Constraints
 
 - This is a browser-only app; state persists in `localStorage` on the same device/browser only.
-- The app relies on Tailwind CDN and Google Fonts for Cairo.
-- The attached JPEG logos are committed as-is and not transparent cutouts.
+- The app relies on Google Fonts for IBM Plex Sans Arabic.
+- The group JPEG pictures stay as supplied; the transparent cut-outs in `assets/beasts/` were made from them.

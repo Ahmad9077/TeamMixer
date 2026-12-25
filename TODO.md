@@ -2,18 +2,14 @@
 
 ## Next Steps
 
-- Review the released Bright Playful Minimal interface on a physical iPhone Safari screen; automated Safari WebDriver remains unavailable unless `Allow Remote Automation` is enabled.
-- Keep `archive/pre-light-redesign-2026-08-13` and `pre-light-redesign-2026-08-13` available as the complete pre-redesign restoration references.
-- User review of the current live GitHub Pages site after the 2026-07-02 player ranking deployment.
-- Review the live GitHub Pages site on an actual physical phone screen.
-- Recheck the updated mobile Draw and Categories screens on a physical phone after deployment.
-- If needed, crop or mask the logo images into cleaner square/circular icons.
-- If needed, replace the cropped category cards with original individual photos.
-- Optionally convert the setup wordmark to WebP.
+- Review it on a physical iPhone: sound with the silent switch on, fire, and speed.
+- Keep `archive/pre-cut-paper-redesign-2026-12-25`, `pre-cut-paper-redesign-2026-12-25`, `archive/pre-light-redesign-2026-08-13` and `pre-light-redesign-2026-08-13` available.
 
 ## Verification Checklist For Future Changes
 
-- Run `node --check app.js`.
+- Run `node --check` on `app.js`, `stage.js` and `cuts.js`.
+- Verify the `الاختيار الجاي` slot always names the team that really receives the next player.
+- Verify `تراجع` restores the teams after a reset, and that a refresh during a spin loses nothing.
 - Test mobile viewport `390x844`.
 - Test desktop viewport `1280x900`.
 - Verify the spin wheel stays inside its container.
@@ -50,5 +46,4 @@
 ## Backlog Ideas
 
 - Add a small draw history log.
-- Add a compact landscape mobile layout.
-- Add a visual animation when a selected name joins a team.
+- Remove images and sounds that are no longer used.

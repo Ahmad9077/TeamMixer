@@ -1,9 +1,10 @@
+// Rules, state, saved progress and sound. Everything that draws is in stage.js.
 const pools = [
-  { id: "poolA", title: "جلاد التنانين", accent: "#7c2d12", logo: "assets/dragon-slayer.jpg", players: ["جراغ", "الملا", "طروق"] },
-  { id: "poolB", title: "التنانين", accent: "#b3403a", logo: "assets/dragon-red.jpg", players: ["حميد", "البريجي", "بوحمد"] },
-  { id: "poolC", title: "الأسود", accent: "#b45309", logo: "assets/lion-yellow.jpg", players: ["عليوي", "الخلف", "الهلالي"] },
-  { id: "poolD", title: "الذئاب", accent: "#1d4ed8", logo: "assets/wolf-blue.jpg", players: ["حمود", "مويس", "قرطبة"] },
-  { id: "poolE", title: "البطاريق", accent: "#111827", logo: "assets/penguin-black.jpg", players: ["هشوم"] },
+  { id: "poolA", title: "جلاد التنانين", accent: "#7c2d12", logo: "assets/dragon-slayer.jpg", beast: "dragon-slayer", players: ["جراغ", "الملا", "طروق"] },
+  { id: "poolB", title: "التنانين", accent: "#b3403a", logo: "assets/dragon-red.jpg", beast: "dragon-red", players: ["حميد", "البريجي", "بوحمد"] },
+  { id: "poolC", title: "الأسود", accent: "#b45309", logo: "assets/lion-yellow.jpg", beast: "lion-yellow", players: ["عليوي", "الخلف", "الهلالي"] },
+  { id: "poolD", title: "الذئاب", accent: "#1d4ed8", logo: "assets/wolf-blue.jpg", beast: "wolf-blue", players: ["حمود", "مويس", "قرطبة"] },
+  { id: "poolE", title: "البطاريق", accent: "#111827", logo: "assets/penguin-black.jpg", beast: "penguin-black", players: ["هشوم"] },
 ];
 
 if ("scrollRestoration" in history) history.scrollRestoration = "manual";
@@ -66,17 +67,8 @@ const state = {
   categoryLastResult: defaultCategoryMessage,
 };
 
-const wheelPalette = ["#fed7aa", "#fecaca", "#bfdbfe", "#bbf7d0", "#e9d5ff", "#fde68a", "#c7d2fe", "#bae6fd"];
-
-const fallbackWheelSegments = [
-  { label: "جاهز", color: wheelPalette[0] },
-  { label: "قرعة", color: wheelPalette[1] },
-  { label: "اسم", color: wheelPalette[2] },
-  { label: "سحب", color: wheelPalette[3] },
-];
-
-const $ = (selector) => document.querySelector(selector);
-const $$ = (selector) => Array.from(document.querySelectorAll(selector));
+const $ = (selector, root = document) => root.querySelector(selector);
+const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 const htmlEscapes = {
   "&": "&amp;",
   "<": "&lt;",
@@ -97,7 +89,7 @@ function preloadImage(url) {
 }
 
 function preloadAssets() {
-  pools.forEach((pool) => preloadImage(pool.logo));
+  pools.forEach((pool) => preloadImage(`assets/beasts/${pool.beast}-head.webp`));
   categories.forEach((category) => preloadImage(category.image));
   try {
     if (ADMIN_SOUND_SETTINGS.enabled) fetchSpinClips();
@@ -150,6 +142,8 @@ const ADMIN_SOUND_SETTINGS = Object.freeze({
 
 let audioCtx = null;
 let masterGain = null;
+let soundMeter = null;
+let voiceEndsAt = 0;
 
 // Spinning voice clips are intentionally disabled. Player spins use only
 // the synthesized whoosh and wheel ticks.
@@ -205,16 +199,23 @@ function decodeSpinClips() {
 function audio() {
   if (!ADMIN_SOUND_SETTINGS.enabled) return null;
   try {
+    if (audioCtx && audioCtx.state === "closed") audioCtx = null;
     if (!audioCtx) {
+      // iPhone: play through the media channel, so the ring/silent switch does not mute the clips.
+      if (navigator.audioSession) navigator.audioSession.type = "playback";
       const Ctx = window.AudioContext || window.webkitAudioContext;
       if (!Ctx) return null;
       audioCtx = new Ctx();
       masterGain = audioCtx.createGain();
       masterGain.gain.value = ADMIN_SOUND_SETTINGS.masterVolume;
       masterGain.connect(audioCtx.destination);
+      soundMeter = audioCtx.createAnalyser();
+      soundMeter.fftSize = 1024;
+      masterGain.connect(soundMeter);
       decodeSpinClips();
     }
-    if (audioCtx.state === "suspended") audioCtx.resume();
+    // "interrupted" is what iPhone reports after a call or a lock screen.
+    if (audioCtx.state !== "running") audioCtx.resume().catch(() => {});
     return audioCtx;
   } catch {
     return null;
@@ -352,10 +353,64 @@ function playVoiceClip(clip) {
   gain.gain.linearRampToValueAtTime(0.9, t0 + 0.06);
   source.connect(gain).connect(masterGain);
   source.start(t0);
+  voiceEndsAt = t0 + clip.buffer.duration;
   return true;
 }
 
-function playSpinSounds(durationSec, totalDeg, segmentDeg, allowClips = false) {
+// What the speakers are playing right now, for the live voice line on screen.
+function voiceIsPlaying() {
+  return Boolean(audioCtx) && audioCtx.state === "running" && audioCtx.currentTime < voiceEndsAt;
+}
+
+function readSoundWave(target) {
+  if (!soundMeter) return 0;
+  soundMeter.getFloatTimeDomainData(target);
+  let sum = 0;
+  for (let i = 0; i < target.length; i += 1) sum += target[i] * target[i];
+  return Math.min(1, Math.sqrt(sum / target.length) * 6);
+}
+
+// One motion for the eye and the ear: the wheel follows this curve and the
+// ticks are timed from it. progress 0..1 covers the whole 4.5 second spin.
+const SPIN_SECONDS = 4.5;
+const SPIN_CURVE = (() => {
+  const steps = 900;
+  const sums = [0];
+  for (let i = 1; i <= steps; i += 1) {
+    const u = (i - 0.5) / steps;
+    const speed = u < 0.09 ? Math.sin((u / 0.09) * (Math.PI / 2)) ** 1.5 : (1 - (u - 0.09) / 0.91) ** 1.5;
+    sums.push(sums[i - 1] + speed);
+  }
+  return sums.map((value) => value / sums[steps]);
+})();
+const SPIN_SETTLE_AT = 0.945;
+const SPIN_OVERSHOOT = 1.3;
+
+function wheelTravel(progress, totalDeg) {
+  if (progress <= 0) return 0;
+  if (progress >= 1) return totalDeg;
+  if (progress < SPIN_SETTLE_AT) {
+    const f = (progress / SPIN_SETTLE_AT) * (SPIN_CURVE.length - 1);
+    const i = Math.floor(f);
+    return (totalDeg + SPIN_OVERSHOOT) * (SPIN_CURVE[i] + (SPIN_CURVE[i + 1] - SPIN_CURVE[i]) * (f - i));
+  }
+  const s = (progress - SPIN_SETTLE_AT) / (1 - SPIN_SETTLE_AT);
+  return totalDeg + SPIN_OVERSHOOT * (1 - s) * (1 + 5 * s) * Math.exp(-5 * s);
+}
+
+function wheelProgressAt(angle, totalDeg) {
+  let low = 0;
+  let high = SPIN_SETTLE_AT;
+  for (let i = 0; i < 22; i += 1) {
+    const middle = (low + high) / 2;
+    if (wheelTravel(middle, totalDeg) < angle) low = middle;
+    else high = middle;
+  }
+  return high;
+}
+
+// firstTickDeg/tickDeg are the real pegs on the rim, so every tick is a peg passing the pointer.
+function playSpinSounds(totalDeg, firstTickDeg, tickDeg, allowClips = false) {
   try {
     if (!audio()) return;
     if (allowClips) {
@@ -369,11 +424,16 @@ function playSpinSounds(durationSec, totalDeg, segmentDeg, allowClips = false) {
       }
     }
     noiseBurst({ start: 0, dur: 0.5, peak: 0.14, filterFreq: 500, filterEndFreq: 1600 });
-    const ticks = Math.min(Math.floor(totalDeg / segmentDeg), 140);
-    for (let k = 1; k <= ticks; k += 1) {
-      const progress = (k * segmentDeg) / totalDeg;
-      const time = 1 - Math.cbrt(1 - progress);
-      tone({ freq: 1900 + Math.random() * 500, type: "square", start: time * durationSec, dur: 0.025, peak: 0.1, attack: 0.002 });
+    let last = -1;
+    for (let angle = firstTickDeg; angle < totalDeg; angle += tickDeg) {
+      const time = wheelProgressAt(angle, totalDeg) * SPIN_SECONDS;
+      const gap = time - last;
+      if (gap < 0.028) continue;
+      last = time;
+      // Faster ticks are softer, the last slow ones are the loudest.
+      const weight = Math.min(1, 0.45 + gap * 3.4);
+      tone({ freq: 1750 + Math.random() * 420, type: "square", start: time, dur: 0.026, peak: 0.1 * weight, attack: 0.002 });
+      tone({ freq: 420, endFreq: 210, type: "triangle", start: time, dur: 0.05, peak: 0.13 * weight, attack: 0.002 });
     }
   } catch {
     /* sound must never break the game */
@@ -425,6 +485,7 @@ function advanceToNextAvailablePool() {
 
 function applyFreshDrawState(message = defaultDrawMessage) {
   frozenWheelItems = null;
+  stopSpinTimer("draw");
   state.poolQueues = pools.map((pool) => shuffle(pool.players.map((name) => playerFromPool(pool, name))));
   state.groupStartCounts = pools.map((pool) => pool.players.length);
   state.currentPoolIndex = 0;
@@ -441,7 +502,9 @@ function applyFreshDrawState(message = defaultDrawMessage) {
   advanceToNextAvailablePool();
 }
 
+// Returns the saved text, so that undo also works where the browser blocks storage.
 function saveState() {
+  let text = null;
   try {
     const payload = {
       version: 1,
@@ -469,10 +532,12 @@ function saveState() {
       },
       activeScreen: state.activeScreen,
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    text = JSON.stringify(payload);
+    localStorage.setItem(STORAGE_KEY, text);
   } catch {
     /* storage unavailable; the app keeps working in-memory */
   }
+  return text;
 }
 
 function clearStoredState() {
@@ -483,10 +548,10 @@ function clearStoredState() {
   }
 }
 
-function loadState() {
-  let raw = null;
+function loadState(text = null) {
+  let raw = text;
   try {
-    raw = localStorage.getItem(STORAGE_KEY);
+    raw ||= localStorage.getItem(STORAGE_KEY);
   } catch {
     return false;
   }
@@ -566,6 +631,7 @@ function resetDraw(message = defaultDrawMessage) {
 }
 
 function resetCategories(message = defaultCategoryMessage) {
+  stopSpinTimer("category");
   state.categoryQueue = shuffle(categories);
   state.selectedCategories = [];
   state.categorySpinning = false;
@@ -579,6 +645,7 @@ function startOver() {
   pools.forEach((pool, index) => {
     pool.players = [...defaultPlayers[index]];
   });
+  stopSpinTimer("category");
   state.categoryQueue = shuffle(categories);
   state.selectedCategories = [];
   state.categorySpinning = false;
@@ -586,13 +653,6 @@ function startOver() {
   state.categoryLastResult = defaultCategoryMessage;
   resetDraw(defaultDrawMessage);
   navigateTo("setup");
-}
-
-function showScreen(screen) {
-  state.activeScreen = screen;
-  $$(".screen").forEach((section) => section.classList.toggle("active", section.id === screen));
-  $$(".nav-btn").forEach((button) => button.classList.toggle("nav-active", button.dataset.screen === screen));
-  saveState();
 }
 
 function navigateTo(screen) {
@@ -616,124 +676,13 @@ function removePlayer(poolId, index) {
   resetDraw("تم حذف اللاعب، ابدأ القرعة من جديد");
 }
 
-function renderPools() {
-  $("#poolGrid").innerHTML = pools
-    .map(
-      (pool) => `
-        <article class="pool-card panel" style="--pool-accent:${pool.accent}">
-          <div class="mb-3 flex items-start justify-between gap-3">
-            <div class="flex min-w-0 items-center gap-2.5">
-              <img src="${pool.logo}" alt="${pool.title}" class="team-logo" />
-              <div class="min-w-0">
-                <h3 class="arabic-text text-lg font-extrabold leading-tight" dir="rtl">${pool.title}</h3>
-                <span class="level-badge mt-1 px-2 py-1 text-[11px]" style="color:${pool.accent}">المستوى ${poolLevel(pool.id)}</span>
-              </div>
-            </div>
-            <div class="text-left">
-              <span class="count-chip px-2.5 py-1.5 text-xs" style="color:${pool.accent}">${pool.players.length}</span>
-              <p class="mt-1 text-[10px] font-semibold text-muted">لاعبين</p>
-            </div>
-          </div>
-          <div class="flex gap-2">
-            <input id="input-${pool.id}" class="field min-w-0 flex-1 px-3 py-2.5 text-sm font-normal" placeholder="ضيف اسم اللاعب" aria-label="إضافة لاعب إلى ${pool.title}" />
-            <button class="add-btn btn-primary px-3.5 py-2.5 text-sm" data-pool="${pool.id}">إضافة</button>
-          </div>
-          <div class="mt-3 flex min-h-16 flex-wrap content-start gap-1.5">
-            ${pool.players
-              .map((player, index) => {
-                const safePlayer = escapeHtml(player);
-                return `
-                  <span class="chip inline-flex max-w-full items-center gap-1.5 py-1 pe-1 ps-2 text-sm font-bold">
-                    <img src="${pool.logo}" alt="${pool.title}" class="team-logo-sm" />
-                    <span class="arabic-text min-w-0 truncate font-bold" dir="rtl">${safePlayer}</span>
-                    <button class="remove-btn chip-remove" data-pool="${pool.id}" data-index="${index}" aria-label="حذف ${safePlayer}">×</button>
-                  </span>
-                `;
-              })
-              .join("")}
-          </div>
-        </article>
-      `
-    )
-    .join("");
-
-  $$(".add-btn").forEach((button) => button.addEventListener("click", () => addPlayer(button.dataset.pool)));
-  pools.forEach((pool) => {
-    const input = $(`#input-${pool.id}`);
-    input.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") addPlayer(pool.id);
-    });
-  });
-  $$(".remove-btn").forEach((button) => button.addEventListener("click", () => removePlayer(button.dataset.pool, Number(button.dataset.index))));
-}
-
-function polarToCartesian(cx, cy, radius, angle) {
-  const radians = ((angle - 90) * Math.PI) / 180;
-  return {
-    x: cx + radius * Math.cos(radians),
-    y: cy + radius * Math.sin(radians),
-  };
-}
-
-function describeArc(cx, cy, radius, startAngle, endAngle) {
-  const start = polarToCartesian(cx, cy, radius, endAngle);
-  const end = polarToCartesian(cx, cy, radius, startAngle);
-  const largeArcFlag = endAngle - startAngle <= 180 ? "0" : "1";
-  return `M ${cx} ${cy} L ${start.x} ${start.y} A ${radius} ${radius} 0 ${largeArcFlag} 0 ${end.x} ${end.y} Z`;
-}
-
 // After a spin lands, the wheel keeps showing the segments it landed on
 // (including the selected player) until the next spin starts.
 let frozenWheelItems = null;
 
 function wheelItems() {
   if (frozenWheelItems) return frozenWheelItems;
-  const queue = currentQueue();
-  if (queue.length) {
-    return queue.map((player, index) => ({ ...player, label: player.name, color: wheelPalette[index % wheelPalette.length] }));
-  }
-  return fallbackWheelSegments;
-}
-
-function renderWheel() {
-  const items = wheelItems();
-  const segmentSize = 360 / items.length;
-
-  if (items.length === 1) {
-    const mid = 180;
-    const label = polarToCartesian(160, 160, 118, 180);
-    const logo = polarToCartesian(160, 160, 70, 180);
-    $("#wheelSvg").innerHTML = `
-      <circle cx="160" cy="160" r="154" fill="${items[0].color}" stroke="#ffffff" stroke-width="5"></circle>
-      ${items[0].logo ? `<image href="${items[0].logo}" x="${logo.x - 18}" y="${logo.y - 18}" width="36" height="36" preserveAspectRatio="xMidYMid slice" transform="rotate(${mid} ${logo.x} ${logo.y})"></image>` : ""}
-    `;
-    $("#wheelLabels").innerHTML = `<span class="player-wheel-label${items[0].label.length > 12 ? " player-wheel-label-long" : ""}" dir="rtl" lang="ar" style="left:${(label.x / 320) * 100}%;top:${(label.y / 320) * 100}%;transform:translate(-50%,-50%) rotate(${mid}deg)">${escapeHtml(items[0].label)}</span>`;
-    $("#wheelRotor").style.transform = `rotate(${state.rotation}deg)`;
-    return;
-  }
-
-  $("#wheelSvg").innerHTML = items
-    .map((item, index) => {
-      const start = index * segmentSize;
-      const end = start + segmentSize;
-      const mid = start + segmentSize / 2;
-      const logo = polarToCartesian(160, 160, 70, mid);
-      return `
-        <path d="${describeArc(160, 160, 154, start, end)}" fill="${item.color}" stroke="#ffffff" stroke-width="5"></path>
-        ${item.logo ? `<image href="${item.logo}" x="${logo.x - 13}" y="${logo.y - 13}" width="26" height="26" preserveAspectRatio="xMidYMid slice" transform="rotate(${mid} ${logo.x} ${logo.y})"></image>` : ""}
-      `;
-    })
-    .join("");
-
-  $("#wheelLabels").innerHTML = items
-    .map((item, index) => {
-      const mid = index * segmentSize + segmentSize / 2;
-      const labelPoint = polarToCartesian(160, 160, 118, mid);
-      const longClass = item.label.length > 12 ? " player-wheel-label-long" : "";
-      return `<span class="player-wheel-label${longClass}" dir="rtl" lang="ar" style="left:${(labelPoint.x / 320) * 100}%;top:${(labelPoint.y / 320) * 100}%;transform:translate(-50%,-50%) rotate(${mid}deg)">${escapeHtml(item.label)}</span>`;
-    })
-    .join("");
-  $("#wheelRotor").style.transform = `rotate(${state.rotation}deg)`;
+  return currentQueue().map((player) => ({ ...player, label: player.name }));
 }
 
 function categoryWheelItems() {
@@ -757,32 +706,6 @@ function uprightWheelLabelRotation(angle) {
   if (rotation > 90) rotation -= 180;
   if (rotation < -90) rotation += 180;
   return rotation;
-}
-
-function renderCategoryWheel() {
-  const items = categoryWheelItems();
-  const segmentSize = 360 / items.length;
-
-  $("#categoryWheelSvg").innerHTML = items
-    .map((item, index) => {
-      const start = index * segmentSize;
-      const end = start + segmentSize;
-      return `
-        <path d="${describeArc(160, 160, 154, start, end)}" fill="${wheelPalette[index % wheelPalette.length]}" stroke="#ffffff" stroke-width="5"></path>
-      `;
-    })
-    .join("");
-
-  $("#categoryWheelLabels").innerHTML = items
-    .map((item, index) => {
-      const mid = index * segmentSize + segmentSize / 2;
-      const labelPoint = polarToCartesian(160, 160, 106, mid);
-      const labelRotation = uprightWheelLabelRotation(mid + state.categoryRotation) - state.categoryRotation;
-      const longClass = item.title.length > 14 ? " category-wheel-label-long" : "";
-      return `<span class="category-wheel-label${longClass}" dir="rtl" lang="ar" style="left:${(labelPoint.x / 320) * 100}%;top:${(labelPoint.y / 320) * 100}%;transform:translate(-50%,-50%) rotate(${labelRotation}deg)">${item.title}</span>`;
-    })
-    .join("");
-  $("#categoryWheelRotor").style.transform = `rotate(${state.categoryRotation}deg)`;
 }
 
 function nextAssignedTeam() {
@@ -812,6 +735,45 @@ function completeCurrentGroupIfNeeded() {
   advanceToNextAvailablePool();
 }
 
+// Read-only look ahead: which team gets the next picks if the draw goes on.
+// Team choice never depends on the name, so the same rules can be replayed on counts.
+function upcomingTeams(limit) {
+  const counts = { one: state.teams.one.length, two: state.teams.two.length };
+  const sizes = state.poolQueues.map((queue) => queue.length);
+  const guard = (team) => (counts[team] + 1 - counts[otherTeam(team)] >= 2 ? otherTeam(team) : team);
+  let { nextTeam, bonusTeam, bonusRemaining, currentPoolIndex: index } = state;
+  const result = [];
+  while (result.length < limit) {
+    while (index < sizes.length && sizes[index] === 0) index += 1;
+    if (index >= sizes.length) break;
+    const team = guard(bonusRemaining > 0 ? bonusTeam : nextTeam);
+    counts[team] += 1;
+    sizes[index] -= 1;
+    result.push(team);
+    if (bonusRemaining > 0) {
+      bonusRemaining -= 1;
+      if (bonusRemaining === 0) nextTeam = otherTeam(team);
+    } else {
+      nextTeam = otherTeam(team);
+    }
+    if (sizes[index] === 0) {
+      if (state.groupStartCounts[index] % 2 === 1 && sizes.slice(index + 1).some((size) => size > 0)) {
+        bonusTeam = guard(nextTeam);
+        bonusRemaining = 2;
+      }
+      index += 1;
+    }
+  }
+  return result;
+}
+
+const spinTimers = { draw: 0, category: 0 };
+
+function stopSpinTimer(kind) {
+  window.clearTimeout(spinTimers[kind]);
+  spinTimers[kind] = 0;
+}
+
 function assignSelectedPlayer(selectedIndex) {
   const queue = currentQueue();
   frozenWheelItems = wheelItems();
@@ -834,8 +796,8 @@ function assignSelectedPlayer(selectedIndex) {
   state.spinning = false;
   state.lastResult = `${assigned.name} انضم إلى ${teamLabel(team)}`;
   completeCurrentGroupIfNeeded();
-  render();
-  if (!remainingPlayers().length) {
+  const finished = !remainingPlayers().length;
+  if (finished) {
     if (playPlayerClip(assigned)) {
       try {
         sfxApplause(0.3, 30);
@@ -845,7 +807,6 @@ function assignSelectedPlayer(selectedIndex) {
     } else {
       playGrandFinale();
     }
-    navigateTo("results");
   } else if (playerClips[assigned.name]) {
     // Dedicated player clip; if it is not ready yet, fall back to the
     // synthesized celebrations only (no other voice clip for this player).
@@ -853,6 +814,9 @@ function assignSelectedPlayer(selectedIndex) {
   } else {
     playCelebration(true);
   }
+  // The stage shows the name, sends it to its team and, after the last one, opens the results.
+  stagePlayerLanded({ player: assigned, team, index: selectedIndex, finished });
+  render();
 }
 
 function spin() {
@@ -882,10 +846,11 @@ function spin() {
   state.spinning = true;
   state.rotation += delta;
   state.lastResult = `نسحب اسم من ${currentPool().title}...`;
-  playSpinSounds(4.5, delta, segmentSize, !playerClips[selected.name]);
+  const pegs = stagePlayerSpin({ from: currentNormalized, delta, count: queue.length });
+  playSpinSounds(delta, pegs.first, pegs.step, !playerClips[selected.name]);
   render();
 
-  window.setTimeout(() => {
+  spinTimers.draw = window.setTimeout(() => {
     assignSelectedPlayer(selectedIndex);
   }, 4550);
 }
@@ -908,6 +873,7 @@ function assignCategory(selectedIndex) {
   } else {
     playCelebration();
   }
+  stageCategoryLanded({ category, index: selectedIndex });
   render();
 }
 
@@ -933,192 +899,11 @@ function spinCategory() {
   state.categorySpinning = true;
   state.categoryRotation += delta;
   state.categoryLastResult = "نسحب فئة...";
-  playSpinSounds(4.5, delta, segmentSize);
+  const pegs = stageCategorySpin({ from: currentNormalized, delta, count: queue.length });
+  playSpinSounds(delta, pegs.first, pegs.step);
   render();
 
-  window.setTimeout(() => {
+  spinTimers.category = window.setTimeout(() => {
     assignCategory(selectedIndex);
   }, 4550);
 }
-
-function renderProgress() {
-  const total = allPlayers().length;
-  const assignedCount = state.assigned.length;
-  $("#alphaProgress").textContent = `${state.teams.one.length}/${total}`;
-  $("#betaProgress").textContent = `${state.teams.two.length}/${total}`;
-  $("#totalPlayers").textContent = total;
-  $("#drawProgressLabel").textContent = `${assignedCount}/${total}`;
-  $("#drawProgressFill").style.width = `${total ? (assignedCount / total) * 100 : 0}%`;
-
-  const readiness = $("#drawReadiness");
-  readiness.textContent = total ? "جاهزة" : "أضف لاعبين";
-  readiness.classList.toggle("is-ready", total > 0);
-
-  const pool = currentPool();
-  const nextTeamText = remainingPlayers().length ? `الاختيار الجاي: ${teamLabel(nextAssignedTeam())}` : "افتح النتائج وشوف الفرق";
-  $("#upNextName").textContent = pool && currentQueue().length ? pool.title : remainingPlayers().length ? "ننتقل للمجموعة الجاية" : "توزع كل اللاعبين";
-  $("#upNextPool").textContent = pool && currentQueue().length ? `باقي ${currentQueue().length} أسماء. ${nextTeamText}` : nextTeamText;
-  $("#currentPoolRank").textContent = pool ? `المستوى ${poolLevel(pool.id)}` : "اكتملت المجموعات";
-  $("#currentPoolRemaining").textContent = currentQueue().length;
-  const currentPoolLogo = $("#currentPoolLogo");
-  currentPoolLogo.hidden = !pool;
-  if (pool) {
-    currentPoolLogo.src = pool.logo;
-    currentPoolLogo.alt = pool.title;
-  }
-  $("#currentPoolPlayers").innerHTML = currentQueue().length
-    ? currentQueue()
-        .map(
-          (player) => `
-            <div class="queue-player">
-              <img src="${player.logo}" alt="${player.pool}" class="team-logo-sm" />
-              <span class="arabic-text min-w-0 truncate" dir="rtl">${escapeHtml(player.name)}</span>
-            </div>
-          `
-        )
-        .join("")
-    : `<p class="empty-note px-3 py-2.5 text-xs font-semibold">ما فيه أسماء في الدور</p>`;
-  $("#spinStatus").textContent = state.lastResult || "";
-  $("#spinBtn").disabled = state.spinning || total === 0 || (state.drawReady && remainingPlayers().length === 0);
-  $("#headerResetBtn").disabled = state.spinning || state.categorySpinning || total === 0;
-}
-
-function playerRow(player) {
-  const safeName = escapeHtml(player.name);
-  return `
-    <div class="row flex items-center justify-between gap-3 px-3 py-2.5 sm:px-4 sm:py-3">
-      <div class="flex min-w-0 items-center gap-3">
-        <img src="${player.logo}" alt="${player.pool}" class="team-logo" />
-        <span class="arabic-text min-w-0 text-lg font-bold sm:text-xl" dir="rtl">${safeName}</span>
-      </div>
-      <div class="flex flex-col items-end gap-1 text-left">
-        <span class="level-badge px-2 py-1 text-[10px]">المستوى ${poolLevel(player.poolId)}</span>
-        <span class="arabic-text text-[10px] font-bold text-muted sm:text-xs" dir="rtl">${player.pool}</span>
-      </div>
-    </div>
-  `;
-}
-
-function compactPlayerRow(player) {
-  const safeName = escapeHtml(player.name);
-  return `
-    <div class="row flex min-w-0 items-center gap-2 px-2.5 py-2">
-      <img src="${player.logo}" alt="${player.pool}" class="team-logo-sm" />
-      <span class="arabic-text min-w-0 truncate text-sm font-bold" dir="rtl">${safeName}</span>
-    </div>
-  `;
-}
-
-function renderResults() {
-  const alphaLevel = teamLevelTotal(state.teams.one);
-  const betaLevel = teamLevelTotal(state.teams.two);
-  const totalLevel = alphaLevel + betaLevel;
-  const levelDifference = Math.abs(alphaLevel - betaLevel);
-  const balancePercent = totalLevel ? Math.max(0, Math.round((1 - levelDifference / totalLevel) * 100)) : 0;
-  const balanceText = !state.assigned.length
-    ? "بانتظار اكتمال القرعة"
-    : levelDifference === 0
-      ? "توازن كامل في مجموع المستويات"
-      : levelDifference <= 1
-        ? "تقارب ممتاز بين الفريقين"
-        : levelDifference <= 3
-          ? "تقارب جيد بين الفريقين"
-          : "يوجد فرق في مجموع المستويات";
-
-  $("#alphaCount").textContent = `${state.teams.one.length} لاعبين`;
-  $("#betaCount").textContent = `${state.teams.two.length} لاعبين`;
-  $("#alphaList").innerHTML = state.teams.one.length ? state.teams.one.map(playerRow).join("") : `<p class="empty-note px-4 py-3 text-sm font-medium">ما فيه أسماء لحين</p>`;
-  $("#betaList").innerHTML = state.teams.two.length ? state.teams.two.map(playerRow).join("") : `<p class="empty-note px-4 py-3 text-sm font-medium">ما فيه أسماء لحين</p>`;
-  $("#drawAlphaCount").textContent = state.teams.one.length;
-  $("#drawBetaCount").textContent = state.teams.two.length;
-  $("#drawAlphaList").innerHTML = state.teams.one.length ? state.teams.one.map(compactPlayerRow).join("") : `<p class="empty-note px-3 py-2 text-xs font-medium">ما فيه لاعبين لحين</p>`;
-  $("#drawBetaList").innerHTML = state.teams.two.length ? state.teams.two.map(compactPlayerRow).join("") : `<p class="empty-note px-3 py-2 text-xs font-medium">ما فيه لاعبين لحين</p>`;
-  $("#drawAlphaLevel").textContent = `مجموع المستويات ${alphaLevel}`;
-  $("#drawBetaLevel").textContent = `مجموع المستويات ${betaLevel}`;
-  $("#alphaLevelTotal").textContent = `مجموع المستويات ${alphaLevel}`;
-  $("#betaLevelTotal").textContent = `مجموع المستويات ${betaLevel}`;
-  $("#resultBalanceText").textContent = balanceText;
-  $("#resultBalanceValue").textContent = `${balancePercent}%`;
-  $("#resultBalanceValue").classList.toggle("is-ready", balancePercent >= 85 && state.assigned.length > 0);
-  $("#resultBalanceFill").style.width = `${balancePercent}%`;
-}
-
-function categoryCard(category, index) {
-  if (!category) {
-    return `
-      <div class="category-card slot-card flex flex-col items-center justify-center p-2 text-center">
-        <span class="text-xs font-semibold">خانة ${index + 1}</span>
-      </div>
-    `;
-  }
-
-  return `
-    <div class="category-card">
-      <div class="category-card-art">
-        <img src="${category.image}" alt="${category.title}" class="category-card-image" />
-      </div>
-      <p class="category-card-title arabic-text mt-1.5 min-h-7 text-center text-xs font-bold leading-tight sm:text-sm" dir="rtl">${category.title}</p>
-    </div>
-  `;
-}
-
-function renderCategories() {
-  const slots = Array.from({ length: 6 }, (_, index) => state.selectedCategories[index] || null);
-  $("#selectedCategories").innerHTML = slots.map(categoryCard).join("");
-  const lastPick = state.selectedCategories[state.selectedCategories.length - 1];
-  $("#categoryPickName").textContent = lastPick ? lastPick.title : "جاهز للاختيار";
-  $("#categoryStatus").textContent = state.categoryLastResult;
-  $("#categoryPickedCount").textContent = `${state.selectedCategories.length}/6`;
-  $("#categoryRemainingCount").textContent = availableCategoryQueue().length;
-  $("#spinCategoryBtn").disabled = state.categorySpinning || state.selectedCategories.length >= 6 || availableCategoryQueue().length === 0;
-  $("#resetCategoriesBtn").disabled = state.categorySpinning;
-
-  const appliedRules = [];
-  if (selectedCategoryLimitCount(categoryLimitGroups[0]) >= categoryLimitGroups[0].max) {
-    appliedRules.push("اكتمل الحد المسموح: فئتان فقط من دول وعواصم، جغرافيا، وسياحة وسفر");
-  }
-  if (selectedCategoryLimitCount(categoryLimitGroups[1]) >= categoryLimitGroups[1].max) {
-    appliedRules.push("تم استبعاد الفئة المقابلة بين ولا كلمة وولا كلمة فن أجنبي");
-  }
-  const ruleNotice = $("#categoryRuleNotice");
-  ruleNotice.hidden = appliedRules.length === 0;
-  ruleNotice.textContent = appliedRules.join(". ");
-}
-
-function render() {
-  renderPools();
-  renderWheel();
-  renderCategoryWheel();
-  renderProgress();
-  renderResults();
-  renderCategories();
-  showScreen(state.activeScreen);
-}
-
-$$(".nav-btn").forEach((button) => button.addEventListener("click", () => navigateTo(button.dataset.screen)));
-$("#shuffleQueueBtn").addEventListener("click", () => {
-  resetDraw("بدأت القرعة");
-  navigateTo("randomize");
-});
-$("#headerResetBtn").addEventListener("click", () => {
-  resetDraw("بدأت قرعة جديدة");
-  navigateTo("randomize");
-});
-$("#spinBtn").addEventListener("click", spin);
-$("#spinCategoryBtn").addEventListener("click", spinCategory);
-$("#resetCategoriesBtn").addEventListener("click", () => resetCategories());
-$("#rerunDrawBtn").addEventListener("click", () => {
-  resetDraw("بدأت قرعة جديدة");
-  navigateTo("randomize");
-});
-$("#startOverBtn").addEventListener("click", startOver);
-
-preloadAssets();
-if (loadState()) {
-  render();
-} else {
-  state.categoryQueue = shuffle(categories);
-  state.categoryLastResult = defaultCategoryMessage;
-  resetDraw("جاهزين للبداية");
-}
-window.requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "auto" }));
