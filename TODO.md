@@ -7,7 +7,7 @@
 
 ## Verification Checklist For Future Changes
 
-- Run `node --check` on `app.js`, `stage.js` and `cuts.js`.
+- Run `node --check` on `app.js`, `stage.js`, `cuts.js` and `logo.js`.
 - Verify the `الاختيار الجاي` slot always names the team that really receives the next player.
 - Verify `تراجع` restores the teams after a reset, and that a refresh during a spin loses nothing.
 - Test mobile viewport `390x844`.

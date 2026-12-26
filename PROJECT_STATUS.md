@@ -1,5 +1,12 @@
 # PROJECT_STATUS.md
 
+## Moving Logo, Two Versions (production)
+
+- Built on 2026-12-25. The user asked for a new, moving `الخميس الونيس` logo, saw three directions, and approved the first and the third together, shown at random. The user approved publishing it to `main` on 2026-12-26. The version before it is commit `066864f`.
+- `logo.js` holds both. `index.html` has an empty `#wordmark` box; `styles.css` sets its size on each screen. The old picture `assets/khamis-wanees-wordmark.jpg` is no longer loaded but stays in the repository.
+- The pick uses `Math.random` and its own key `wanees_logo_v1`. The draw, its random numbers and `seenjeem_state_v1` are untouched: 600 seeded draws gave the same fingerprint as before.
+- Checked in Chrome at nine sizes from 360x640 to 1920x1080 and in the Mac's Safari engine at 390x760. Not checked on a physical iPhone.
+
 ## Cut-paper Redesign (production)
 
 - Built on 2026-12-25 on top of commit `31a0f4d`. The user approved publishing it to `main` on 2026-12-25. The version before it is kept on branch `archive/pre-cut-paper-redesign-2026-12-25` and tag `pre-cut-paper-redesign-2026-12-25`.

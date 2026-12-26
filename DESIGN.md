@@ -18,7 +18,9 @@ TeamMixer is the Thursday-night app of ديوانية الجيران for the gam
 
 ## Visual System
 
-Everything comes from the `الخميس الونيس` artwork: petrol ink (`#0c465c`) on a near-white ground (`#fbfdfe`), one coral accent (`#ff8147`), and shapes that look cut from paper by hand with a white edge and a soft offset shadow. Coral is reserved for the main action, the pointer, the pegs and the level strokes (petrol strokes on the two lightest group panels and on Team 2). Team 1 is petrol, Team 2 is the teal of the artwork (`#79bfc1`) with petrol text. No other interface colours, and no gold (the wordmark picture keeps its own strokes). No glass, no glow, no gradients as decoration.
+The look grew out of the first `الخميس الونيس` artwork: petrol ink (`#0c465c`) on a near-white ground (`#fbfdfe`), one coral accent (`#ff8147`), and shapes that look cut from paper by hand with a white edge and a soft offset shadow. Coral is reserved for the main action, the pointer, the pegs and the level strokes (petrol strokes on the two lightest group panels and on Team 2). Team 1 is petrol, Team 2 is the teal of the artwork (`#79bfc1`) with petrol text. No other interface colours, and no gold. No glass, no glow, no gradients as decoration.
+
+The logo has two approved versions, both custom lettering in vectors (`logo.js`), petrol over deeper teal (`#4fa3a7`) with six coral dots, one for each quiz category. "Ribbon" writes itself as one line: the bowl of the first word sweeps back and becomes the alef of the second. "Wheel" is a round emblem that spins like the name wheel and comes to rest upright. One of them is picked at random each time Setup opens (never the same one three times in a row), plays its opening once, then moves quietly about every seven seconds. With reduced motion it stands still. Do not redraw the letters or put a box behind them.
 
 The five group animals are the heroes of the page. They are die-cut from the existing group pictures (`assets/beasts/*.webp`): full bodies for Setup, the wheel and Results, head stickers beside names. The three burning animals (dragon, lion, wolf) have live fire (WebGL, with the still picture as fallback).
 
@@ -28,7 +30,7 @@ The interface is fully Arabic and right-to-left (`<html lang="ar" dir="rtl">`) w
 
 ## Screens
 
-Setup (الإعداد): the `الخميس الونيس` artwork, then the five groups. On phones they stack; on wide screens they stand as a five-step podium. Each name is a paper tag with its animal; the last tag adds a name. The start button says `نبدأ القرعة`, or `نكمل القرعة` when a draw is already under way.
+Setup (الإعداد): the moving `الخميس الونيس` logo, then the five groups. On phones they stack; on wide screens they stand as a five-step podium. Each name is a paper tag with its animal; the last tag adds a name. The start button says `نبدأ القرعة`, or `نكمل القرعة` when a draw is already under way.
 
 Draw (القرعة): the animal of the current group stands behind the wheel. While the wheel spins the pointer is knocked by every peg, and each tick is heard at that moment. When it lands, the animal ducks and jumps out in front with the name, then name and animal fly to the next slot of the team list. The slot marked `الاختيار الجاي` always shows the team the rules will really use. While a player's own voice clip plays, a line under the name moves with the voice.
 

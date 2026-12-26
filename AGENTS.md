@@ -32,6 +32,7 @@ Keep `PROJECT_STATUS.md` and `TODO.md` updated whenever project behavior, design
 
 - Static HTML/CSS/JavaScript.
 - `app.js`: rules, state, persistence, sound. It draws nothing itself; it calls `stagePlayerSpin`, `stagePlayerLanded`, `stageCategorySpin`, `stageCategoryLanded` and `render()` from `stage.js`.
+- `logo.js`: the two moving versions of the logo and the random pick between them.
 - `stage.js`: all drawing and movement (paper shapes, fire, wheels, reveal, screens, undo).
 - `cuts.js`: outlines of the die-cut animals. `styles.css`: plain CSS, no Tailwind.
 - When any of these files changes, raise its `?v=` in `index.html`.
@@ -104,7 +105,7 @@ Rules:
 Before publishing changes, run:
 
 ```bash
-node --check app.js && node --check stage.js && node --check cuts.js
+node --check app.js && node --check stage.js && node --check cuts.js && node --check logo.js
 ```
 
 For UI/behavior changes, also run a Playwright smoke test or equivalent browser check for:
